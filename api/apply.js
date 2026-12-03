@@ -5,19 +5,25 @@
 const REQUIRED = ["role", "firstName", "lastName", "email", "phone", "business", "industry", "location", "years"];
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-const clean = (v, max = 500) => (typeof v === "string" ? v.trim().slice(0, max) : v);
+const clean = (v, max = 500) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return res.status(405).json({ error: "Use POST." });
   }
+  if (req.headers["sec-fetch-site"] === "cross-site") {
+    return res.status(403).json({ error: "Please submit the form on this website." });
+  }
 
   let body = req.body;
   if (typeof body === "string") {
     try { body = JSON.parse(body); } catch { return res.status(400).json({ error: "The form data couldn't be read." }); }
   }
-  body = body || {};
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return res.status(400).json({ error: "The form data couldn't be read." });
+  }
+  if (Number.isFinite(body.years)) body = { ...body, years: String(body.years) };
 
   // Honeypot: bots fill the hidden "website" field. Pretend success.
   if (body.website) return res.status(200).json({ ok: true });
@@ -64,16 +70,18 @@ export default async function handler(req, res) {
   try {
     const r = await fetch(url, {
       method: "POST",
+      signal: AbortSignal.timeout(10000),
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
     if (!r.ok) {
-      console.error("GHL webhook responded", r.status, await r.text().catch(() => ""));
+      console.error("GHL webhook responded", r.status);
       return res.status(502).json({ error: "The application didn't go through." });
     }
     return res.status(200).json({ ok: true });
   } catch (err) {
-    console.error("GHL webhook failed", err);
-    return res.status(502).json({ error: "The application didn't go through." });
+    const timedOut = err?.name === "TimeoutError" || err?.name === "AbortError";
+    console.error("GHL webhook delivery failed", timedOut ? "timeout" : "network");
+    return res.status(timedOut ? 504 : 502).json({ error: "We couldn't confirm delivery of your application." });
   }
 }
