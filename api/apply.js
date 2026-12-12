@@ -70,6 +70,7 @@ export default async function handler(req, res) {
   try {
     const r = await fetch(url, {
       method: "POST",
+      redirect: "error",
       signal: AbortSignal.timeout(10000),
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),

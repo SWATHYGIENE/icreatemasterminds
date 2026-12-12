@@ -42,6 +42,7 @@
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (button.disabled) return;
     setStatus("");
 
     // Client-side checks
@@ -73,22 +74,33 @@
 
     button.disabled = true;
     button.textContent = "Sending...";
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 16000);
     try {
       const res = await fetch("/api/apply", {
         method: "POST",
+        redirect: "error",
+        signal: controller.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
       });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "The application didn't go through.");
+      const body = await res.json().catch(() => null);
+      if (!res.ok || body?.ok !== true) {
+        throw new Error(typeof body?.error === "string" ? body.error : "We couldn't confirm delivery of your application.");
+      }
       form.reset();
       form.querySelectorAll("[aria-invalid]").forEach((f) => f.removeAttribute("aria-invalid"));
       setStatus("Application sent. We'll be in touch by text or email within two business days.", "ok");
       button.textContent = "Application sent";
     } catch (err) {
-      setStatus(err.message + " Try again, or email hello@automateyourjourney.com.", "error");
+      const message = err.name === "AbortError" || err.name === "TypeError"
+        ? "We couldn't confirm delivery of your application."
+        : err.message;
+      setStatus(message + " Try again, or email hello@automateyourjourney.com.", "error");
       button.disabled = false;
       button.textContent = "Send my application";
+    } finally {
+      clearTimeout(timeout);
     }
   });
 })();
